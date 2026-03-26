@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Professional CRUD Data-Morph Simulator</title>
+    <style>
+        :root {
+            --bg: #05070a;
+            --panel: #111827;
+            --primary: #0ea5e9;
+            --json-color: #fbbf24;
+            --sql-color: #8b5cf6;
+            --success: #10b981;
+            --danger: #ef4444;
+            --text: #f8fafc;
+            --border: #1f2937;
+        }
+
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            font-family: 'JetBrains Mono', 'Fira Code', monospace;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        header {
+            padding: 1.2rem;
+            background: #0f172a;
+            border-bottom: 2px solid var(--primary);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .btn-group { display: flex; gap: 8px; }
+        button {
+            padding: 8px 16px;
+            background: #1e293b;
+            border: 1px solid var(--border);
+            color: #94a3b8;
+            cursor: pointer;
+            border-radius: 4px;
+            font-size: 0.75rem;
+            transition: 0.2s;
+        }
+        button.active { background: var(--primary); color: white; border-color: white; }
+        .btn-run { background: var(--success); color: white; border: none; font-weight: bold; }
+        .btn-run:disabled { opacity: 0.3; cursor: not-allowed; }
+
+        .stage {
+            flex-grow: 1;
+            position: relative;
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            background-image: radial-gradient(circle, #1e293b 1px, transparent 1px);
+            background-size: 30px 30px;
+        }
+
+        .system-box {
+            width: 260px;
+            padding: 1.2rem;
+            background: var(--panel);
+            border: 2px solid var(--border);
+            border-radius: 12px;
+            z-index: 5;
+            transition: 0.3s;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+        .system-box.active { border-color: var(--primary); box-shadow: 0 0 30px rgba(14, 165, 233, 0.2); }
+        
+        .box-label { font-size: 0.6rem; color: var(--primary); text-transform: uppercase; margin-bottom: 0.5rem; font-weight: 900; }
+        .box-title { font-size: 1rem; margin-bottom: 1rem; border-bottom: 1px solid #334155; padding-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+
+        /* --- Database Table Style --- */
+        .db-table {
+            width: 100%;
+            font-size: 0.65rem;
+            border-collapse: collapse;
+            margin-top: 10px;
+            background: #000;
+        }
+        .db-table th { color: var(--primary); border-bottom: 1px solid #222; text-align: left; padding: 4px; }
+        .db-table td { padding: 4px; border-bottom: 1px solid #111; color: #94a3b8; }
+        .row-highlight { background: #0ea5e922; color: #fff !important; }
+
+        /* --- Morphing Packet --- */
+        #data-packet {
+            position: absolute;
+            width: 150px;
+            padding: 10px;
+            background: var(--json-color);
+            color: #000;
+            border-radius: 6px;
+            font-size: 0.65rem;
+            font-weight: bold;
+            display: none;
+            z-index: 100;
+            text-align: center;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.4);
+        }
+        .packet-meta { font-size: 0.5rem; text-transform: uppercase; display: block; opacity: 0.8; margin-bottom: 4px; border-bottom: 1px solid rgba(0,0,0,0.1); }
+
+        /* --- Footer Layout --- */
+        footer {
+            height: 220px;
+            background: #000;
+            border-top: 2px solid var(--border);
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+        }
+        .console-panel { padding: 1rem; overflow-y: auto; border-right: 1px solid var(--border); }
+        .console-title { font-size: 0.7rem; color: var(--success); margin-bottom: 10px; border-bottom: 1px solid #222; padding-bottom: 4px; }
+        .log-line { font-size: 0.75rem; color: #64748b; margin-bottom: 4px; }
+        .log-line.active { color: #fff; border-left: 2px solid var(--primary); padding-left: 8px; }
+
+        /* Animation Paths */
+        @keyframes uiToApi { from { left: 15%; opacity: 0; } to { left: 42%; opacity: 1; } }
+        @keyframes apiToDb { from { left: 42%; opacity: 0; } to { left: 75%; opacity: 1; } }
+        @keyframes dbToApi { from { left: 75%; opacity: 0; } to { left: 42%; opacity: 1; } }
+        @keyframes apiToUi { from { left: 42%; opacity: 0; } to { left: 15%; opacity: 1; } }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="btn-group">
+        <button id="btn-POST" class="active" onclick="setMode('POST')">CREATE (POST)</button>
+        <button id="btn-GET" onclick="setMode('GET')">READ (GET)</button>
+        <button id="btn-PUT" onclick="setMode('PUT')">UPDATE (PUT)</button>
+        <button id="btn-DELETE" onclick="setMode('DELETE')">DELETE</button>
+    </div>
+    <div class="btn-group">
+        <button class="btn-run" id="nextBtn" onclick="step()">Next Step »</button>
+        <button onclick="resetSystem()">Reset Database</button>
+    </div>
+</header>
+
+<div class="stage">
+    <div id="data-packet">
+        <span class="packet-meta" id="packet-type">TYPE</span>
+        <span id="packet-content">CONTENT</span>
+    </div>
+
+    <div class="system-box" id="box-ui">
+        <div class="box-label">Frontend</div>
+        <div class="box-title">🖥️ User Interface</div>
+        <div id="ui-state" style="font-size: 0.7rem; color: #64748b;">Ready for action.</div>
+    </div>
+
+    <div class="system-box" id="box-api">
+        <div class="box-label">Backend</div>
+        <div class="box-title">⚙️ API Server</div>
+        <div id="api-state" style="font-size: 0.7rem; color: #64748b;">Listening for requests...</div>
+    </div>
+
+    <div class="system-box" id="box-db">
+        <div class="box-label">Database</div>
+        <div class="box-title">🗄️ SQL Engine</div>
+        <table class="db-table">
+            <thead><tr><th>ID</th><th>Task</th></tr></thead>
+            <tbody id="db-rows"></tbody>
+        </table>
+    </div>
+</div>
+
+<footer>
+    <div class="console-panel">
+        <div class="console-title">NETWORK & LOGS</div>
+        <div id="log-output"></div>
+    </div>
+    <div class="console-panel">
+        <div class="console-title">CODE SNIPPET</div>
+        <div id="code-output" style="color: #fbbf24; font-size: 0.75rem;">// Select an operation above</div>
+    </div>
+</footer>
+
+<script>
+    let dbData = [
+        { id: 101, task: "Buy Milk" },
+        { id: 102, task: "Review Code" }
+    ];
+
+    let currentMode = 'POST';
+    let stepIndex = 0;
+
+    const scenarios = {
+        POST: [
+            { log: "Form submitted. Capturing input...", box: "box-ui", ui: "Task: 'Learn CRUD'", code: "const data = { task: 'Learn CRUD' };" },
+            { log: "Converting Object to JSON String", box: "box-ui", packet: '{"task":"Learn CRUD"}', type: "JSON Payload", color: "#fbbf24", anim: "uiToApi" },
+            { log: "API received request. Parsing body...", box: "box-api", api: "POST /tasks", code: "app.post('/tasks', (req, res) => { ... })" },
+            { log: "Generating SQL INSERT command", box: "box-api", packet: "INSERT INTO tasks...", type: "SQL Query", color: "#8b5cf6", anim: "apiToDb" },
+            { log: "Database writing new record", box: "box-db", dbAction: () => { dbData.push({id: 103, task: "Learn CRUD"}); }, code: "INSERT INTO tasks VALUES (103, 'Learn CRUD');" },
+            { log: "DB confirms write operation", box: "box-db", packet: "Created: 103", type: "DB Result", color: "#10b981", anim: "dbToApi" },
+            { log: "API sending 201 Created Response", box: "box-api", packet: '{"status":"ok", "id":103}', type: "JSON Response", color: "#fbbf24", anim: "apiToUi" },
+            { log: "UI updated successfully!", box: "box-ui", ui: "✅ Success!", code: "updateView();" }
+        ],
+        GET: [
+            { log: "Sending Fetch Request for all data", box: "box-ui", ui: "Loading...", code: "fetch('/tasks')" },
+            { log: "HTTP GET Request sent to API", box: "box-ui", packet: "GET /tasks", type: "HTTP Request", color: "#0ea5e9", anim: "uiToApi" },
+            { log: "API mapping request to DB Query", box: "box-api", packet: "SELECT * FROM tasks", type: "SQL Query", color: "#8b5cf6", anim: "apiToDb" },
+            { log: "Database returning all rows", box: "box-db", packet: "Rows [101, 102...]", type: "Data Set", color: "#10b981", anim: "dbToApi" },
+            { log: "API converting rows to JSON Array", box: "box-api", packet: "[{...}, {...}]", type: "JSON Response", color: "#fbbf24", anim: "apiToUi" },
+            { log: "UI rendering the list from JSON", box: "box-ui", ui: "📋 List Rendered", code: "const tasks = await res.json();" }
+        ],
+        PUT: [
+            { log: "Editing ID 101. Changing task name.", box: "box-ui", ui: "Update ID 101", code: "const update = { task: 'Drink Milk' };" },
+            { log: "Sending PUT request with JSON body", box: "box-ui", packet: '{"task":"Drink Milk"}', type: "JSON Payload", color: "#fbbf24", anim: "uiToApi" },
+            { log: "API updating record locally", box: "box-api", packet: "UPDATE tasks SET...", type: "SQL Query", color: "#8b5cf6", anim: "apiToDb" },
+            { log: "DB committing changes", box: "box-db", dbAction: () => { dbData[0].task = "Drink Milk"; }, code: "UPDATE tasks SET task='Drink Milk' WHERE id=101;" },
+            { log: "DB confirming row update", box: "box-db", packet: "Updated: 1", type: "DB Result", color: "#10b981", anim: "dbToApi" },
+            { log: "Server sending 200 OK", box: "box-api", packet: '{"updated":true}', type: "JSON Response", color: "#fbbf24", anim: "apiToUi" },
+            { log: "UI refreshed with new data", box: "box-ui", ui: "✨ Updated!", code: "render();" }
+        ],
+        DELETE: [
+            { log: "User clicked Delete on ID 102", box: "box-ui", ui: "Deleting 102...", code: "fetch('/tasks/102', {method: 'DELETE'})" },
+            { log: "DELETE request moving to Server", box: "box-ui", packet: "DELETE /tasks/102", type: "HTTP Request", color: "#ef4444", anim: "uiToApi" },
+            { log: "API executing delete command", box: "box-api", packet: "DELETE FROM tasks...", type: "SQL Query", color: "#8b5cf6", anim: "apiToDb" },
+            { log: "DB removing row from table", box: "box-db", dbAction: () => { dbData = dbData.filter(d => d.id !== 102); }, code: "DELETE FROM tasks WHERE id=102;" },
+            { log: "DB confirms row removal", box: "box-db", packet: "Deleted: 1", type: "DB Result", color: "#10b981", anim: "dbToApi" },
+            { log: "API sending 204 No Content", box: "box-api", packet: "Status: 204", type: "Success", color: "#10b981", anim: "apiToUi" },
+            { log: "Item removed from DOM", box: "box-ui", ui: "🗑️ Deleted", code: "element.remove();" }
+        ]
+    };
+
+    function setMode(mode) {
+        currentMode = mode;
+        stepIndex = 0;
+        document.querySelectorAll('.btn-group button').forEach(b => b.classList.remove('active'));
+        document.getElementById(`btn-${mode}`).classList.add('active');
+        softReset();
+    }
+
+    function softReset() {
+        stepIndex = 0;
+        document.getElementById('log-output').innerHTML = '';
+        document.getElementById('code-output').innerText = '// Ready for ' + currentMode;
+        document.getElementById('nextBtn').disabled = false;
+        document.getElementById('data-packet').style.display = 'none';
+        document.getElementById('ui-state').innerText = "Waiting...";
+        document.getElementById('api-state').innerText = "Idle";
+        renderDB();
+    }
+
+    function resetSystem() {
+        dbData = [{ id: 101, task: "Buy Milk" }, { id: 102, task: "Review Code" }];
+        setMode('POST');
+    }
+
+    function renderDB() {
+        const tbody = document.getElementById('db-rows');
+        tbody.innerHTML = dbData.map(d => `<tr><td>${d.id}</td><td>${d.task}</td></tr>`).join('');
+    }
+
+    function step() {
+        const scenario = scenarios[currentMode];
+        if (stepIndex >= scenario.length) {
+            document.getElementById('nextBtn').disabled = true;
+            return;
+        }
+
+        const s = scenario[stepIndex];
+
+        // 1. Logs
+        const log = document.getElementById('log-output');
+        log.innerHTML += `<div class="log-line active">> ${s.log}</div>`;
+        log.scrollTop = log.scrollHeight;
+
+        // 2. Code View
+        if(s.code) document.getElementById('code-output').innerText = s.code;
+
+        // 3. UI/API States
+        if(s.ui) document.getElementById('ui-state').innerText = s.ui;
+        if(s.api) document.getElementById('api-state').innerText = s.api;
+
+        // 4. Highlight System Box
+        document.querySelectorAll('.system-box').forEach(b => b.classList.remove('active'));
+        if(s.box) document.getElementById(s.box).classList.add('active');
+
+        // 5. DB Logic
+        if(s.dbAction) {
+            s.dbAction();
+            renderDB();
+            const rows = document.querySelectorAll('#db-rows tr');
+            rows[rows.length-1]?.classList.add('row-highlight');
+        }
+
+        // 6. Packet Animation
+        const packet = document.getElementById('data-packet');
+        if(s.packet) {
+            packet.style.display = 'block';
+            document.getElementById('packet-type').innerText = s.type;
+            document.getElementById('packet-content').innerText = s.packet;
+            packet.style.background = s.color || "#fbbf24";
+            packet.style.animation = 'none';
+            packet.offsetHeight; // trigger reflow
+            packet.style.animation = `${s.anim} 1s forwards cubic-bezier(0.4, 0, 0.2, 1)`;
+        } else {
+            packet.style.display = 'none';
+        }
+
+        stepIndex++;
+    }
+
+    renderDB();
+</script>
+</body>
+</html>
